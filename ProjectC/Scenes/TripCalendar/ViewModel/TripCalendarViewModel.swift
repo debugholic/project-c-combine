@@ -20,14 +20,20 @@ final class TripCalendarViewModel {
   private let selectionChangedSubject = PassthroughSubject<Void, Never>()
 
   private let calendar: Calendar
+  private var isCompleted = false
+
+  private static let monthFormatter: DateFormatter = {
+    let formatter = DateFormatter()
+    formatter.locale = Locale(identifier: "en_US")
+    formatter.dateFormat = "MMMM"
+    return formatter
+  }()
 
   init(destination: Destination, store: TripStore, calendar: Calendar = .current, referenceDate: Date = Date()) {
     self.destination = destination
     self.store = store
-    var cal = calendar
-    cal.locale = Locale(identifier: "en_US")
-    self.calendar = cal
-    self.currentMonth = cal.startOfMonth(for: referenceDate)
+    self.calendar = calendar
+    self.currentMonth = calendar.startOfMonth(for: referenceDate)
     rebuildDays()
   }
 
@@ -35,12 +41,7 @@ final class TripCalendarViewModel {
 
   var monthTitle: AnyPublisher<String, Never> {
     $currentMonth
-      .map { month in
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US")
-        formatter.dateFormat = "MMMM"
-        return formatter.string(from: month)
-      }
+      .map { Self.monthFormatter.string(from: $0) }
       .eraseToAnyPublisher()
   }
 
@@ -48,6 +49,16 @@ final class TripCalendarViewModel {
     $currentMonth
       .map { [calendar] month in "\(calendar.component(.year, from: month))" }
       .eraseToAnyPublisher()
+  }
+
+  /// 달력의 시작 요일부터 정렬된 요일 목록. `weekday`는 1(일) ~ 7(토).
+  var weekdays: [(weekday: Int, symbol: String)] {
+    let symbols = Self.monthFormatter.shortWeekdaySymbols ?? []
+    guard symbols.count == 7 else { return [] }
+    return (0..<7).map { offset in
+      let weekday = (calendar.firstWeekday - 1 + offset) % 7 + 1
+      return (weekday, symbols[weekday - 1])
+    }
   }
 
   /// 선택한 기간으로 하단 요약 문구를 만든다.
@@ -92,7 +103,8 @@ final class TripCalendarViewModel {
 
   /// 선택한 기간으로 새 여행을 만들어 저장소에 추가한다.
   func complete() {
-    guard let start = rangeStart, let end = rangeEnd else { return }
+    guard !isCompleted, let start = rangeStart, let end = rangeEnd else { return }
+    isCompleted = true
     store.add(Trip(destination: destination, startDate: start, endDate: end))
   }
 
@@ -105,6 +117,11 @@ final class TripCalendarViewModel {
   func goToNextMonth() {
     guard let next = calendar.date(byAdding: .month, value: 1, to: currentMonth) else { return }
     currentMonth = next
+    rebuildDays()
+  }
+
+  /// 날짜가 바뀌었을 때(자정 경과 등) '오늘' 표시를 다시 계산한다.
+  func refreshToday() {
     rebuildDays()
   }
 
@@ -133,7 +150,7 @@ final class TripCalendarViewModel {
     }
 
     let firstWeekday = calendar.component(.weekday, from: startOfMonth)
-    let leadingEmpty = firstWeekday - calendar.firstWeekday
+    let leadingEmpty = (firstWeekday - calendar.firstWeekday + 7) % 7
 
     var result: [CalendarDay] = []
     let today = calendar.startOfDay(for: Date())

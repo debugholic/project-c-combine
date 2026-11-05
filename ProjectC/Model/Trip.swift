@@ -20,11 +20,16 @@ nonisolated struct Trip: Hashable {
     return nights + 1
   }
 
-  /// "Tokyo · 5박 6일 (May 10 – May 15)" 형태의 요약 문구.
-  func summary(using calendar: Calendar) -> String {
+  private static let dayFormatter: DateFormatter = {
     let formatter = DateFormatter()
     formatter.locale = Locale(identifier: "en_US")
     formatter.dateFormat = "MMM d"
+    return formatter
+  }()
+
+  /// "Tokyo · 5박 6일 (May 10 – May 15)" 형태의 요약 문구.
+  func summary(using calendar: Calendar) -> String {
+    let formatter = Self.dayFormatter
     let total = totalDays(using: calendar)
     if total <= 1 {
       return "\(destination.name) · 당일치기 (\(formatter.string(from: startDate)))"

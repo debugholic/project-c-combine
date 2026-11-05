@@ -9,8 +9,4 @@ final class DestinationListViewModel {
   init(destinations: [Destination] = Destination.samples) {
     self.destinations = destinations
   }
-
-  func destination(at index: Int) -> Destination? {
-    destinations.indices.contains(index) ? destinations[index] : nil
-  }
 }

@@ -5,6 +5,12 @@ private nonisolated enum TripCalendarSection: Hashable { case main }
 
 final class TripCalendarViewController: UIViewController {
 
+  private enum Layout {
+    static let columns = 7
+    static let rows = 6
+    static let lineSpacing: CGFloat = 4
+  }
+
   private let viewModel: TripCalendarViewModel
   private var dataSource: UICollectionViewDiffableDataSource<TripCalendarSection, CalendarDay>!
   private var cancellables = Set<AnyCancellable>()
@@ -43,20 +49,12 @@ final class TripCalendarViewController: UIViewController {
     stack.axis = .horizontal
     stack.distribution = .fillEqually
     stack.translatesAutoresizingMaskIntoConstraints = false
-    ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].enumerated().forEach { index, title in
-      let label = UILabel()
-      label.text = title
-      label.textAlignment = .center
-      label.font = .systemFont(ofSize: 12, weight: .semibold)
-      label.textColor = (index == 0) ? .systemRed : (index == 6 ? .systemBlue : .secondaryLabel)
-      stack.addArrangedSubview(label)
-    }
     return stack
   }()
 
   private lazy var collectionView: UICollectionView = {
     let layout = UICollectionViewFlowLayout()
-    layout.minimumLineSpacing = 4
+    layout.minimumLineSpacing = Layout.lineSpacing
     layout.minimumInteritemSpacing = 0
     let cv = UICollectionView(frame: .zero, collectionViewLayout: layout)
     cv.backgroundColor = .clear
@@ -92,11 +90,14 @@ final class TripCalendarViewController: UIViewController {
     )
     navigationItem.rightBarButtonItem?.isEnabled = false
     setupViews()
+    setupWeekdayHeader()
     setupDataSource()
     bindViewModel()
+    observeDayChange()
   }
 
   @objc private func didTapComplete() {
+    navigationItem.rightBarButtonItem?.isEnabled = false
     viewModel.complete()
     navigationController?.popToRootViewController(animated: true)
   }
@@ -116,10 +117,10 @@ final class TripCalendarViewController: UIViewController {
     }
   }
 
-  private func applySnapshot() {
+  private func applySnapshot(_ days: [CalendarDay]) {
     var snapshot = NSDiffableDataSourceSnapshot<TripCalendarSection, CalendarDay>()
     snapshot.appendSections([.main])
-    snapshot.appendItems(viewModel.days)
+    snapshot.appendItems(days)
     dataSource.apply(snapshot, animatingDifferences: false)
   }
 
@@ -133,8 +134,9 @@ final class TripCalendarViewController: UIViewController {
 
   private func bindViewModel() {
     // Outputs
+    // @Published는 willSet 시점에 발행되므로 프로퍼티 대신 방출된 값을 사용한다.
     viewModel.$days
-      .sink { [weak self] _ in self?.applySnapshot() }
+      .sink { [weak self] days in self?.applySnapshot(days) }
       .store(in: &cancellables)
 
     viewModel.selectionChanged
@@ -165,6 +167,28 @@ final class TripCalendarViewController: UIViewController {
     nextButton.eventPublisher(for: .touchUpInside)
       .sink { [weak self] _ in self?.viewModel.goToNextMonth() }
       .store(in: &cancellables)
+  }
+
+  private func observeDayChange() {
+    NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)
+      .receive(on: DispatchQueue.main)
+      .sink { [weak self] _ in self?.viewModel.refreshToday() }
+      .store(in: &cancellables)
+  }
+
+  private func setupWeekdayHeader() {
+    viewModel.weekdays.forEach { weekday, symbol in
+      let label = UILabel()
+      label.text = symbol
+      label.textAlignment = .center
+      label.font = .systemFont(ofSize: 12, weight: .semibold)
+      switch weekday {
+      case 1: label.textColor = .systemRed
+      case 7: label.textColor = .systemBlue
+      default: label.textColor = .secondaryLabel
+      }
+      weekdayStack.addArrangedSubview(label)
+    }
   }
 
   // MARK: - Layout
@@ -213,7 +237,11 @@ final class TripCalendarViewController: UIViewController {
       collectionView.topAnchor.constraint(equalTo: weekdayStack.bottomAnchor, constant: 4),
       collectionView.leadingAnchor.constraint(equalTo: safe.leadingAnchor, constant: 12),
       collectionView.trailingAnchor.constraint(equalTo: safe.trailingAnchor, constant: -12),
-      collectionView.heightAnchor.constraint(equalTo: collectionView.widthAnchor, multiplier: 6.0 / 7.0),
+      collectionView.heightAnchor.constraint(
+        equalTo: collectionView.widthAnchor,
+        multiplier: CGFloat(Layout.rows) / CGFloat(Layout.columns),
+        constant: Layout.lineSpacing * CGFloat(Layout.rows - 1)
+      ),
 
       summaryLabel.topAnchor.constraint(equalTo: collectionView.bottomAnchor, constant: 24),
       summaryLabel.leadingAnchor.constraint(equalTo: safe.leadingAnchor, constant: 20),
@@ -230,7 +258,8 @@ extension TripCalendarViewController: UICollectionViewDelegateFlowLayout {
     layout collectionViewLayout: UICollectionViewLayout,
     sizeForItemAt indexPath: IndexPath
   ) -> CGSize {
-    let width = collectionView.bounds.width / 7
+    let scale = max(traitCollection.displayScale, 1)
+    let width = floor(collectionView.bounds.width / CGFloat(Layout.columns) * scale) / scale
     return CGSize(width: width, height: width)
   }
 
